@@ -91,7 +91,6 @@ X_all = load_inputs(bookings)
 
 # Settings (they can be changed here only)
 capacity = {"City Hotel": 226, "Resort Hotel": 187}   # assumption A1: highest occupied rooms recorded
-cap = 0.9                                            # assumption A5: no booking counts as more than 90% likely to cancel
 model3 = {"City Hotel": model3_city, "Resort Hotel": model3_resort}
 model3_columns = {"City Hotel": model3_city_columns, "Resort Hotel": model3_resort_columns}
 
@@ -162,15 +161,14 @@ def night_forecast(hotel, today):
     # 3) bring the probabilities to the night rows
     probabilities = pd.DataFrame({
         "booking_id": ids,
-        "exp_cancellations": np.minimum(probability_model2, cap),
-        "exp_cancellations_no_cap": probability_model2,
+        "exp_cancellations": probability_model2,
         "exp_cancellations_model1": probability_model1})
     rooms = rooms.merge(probabilities, on="booking_id", how="left")
-    rooms.loc[rooms["in_house"] == 1, ["exp_cancellations", "exp_cancellations_no_cap", "exp_cancellations_model1"]] = 0
+    rooms.loc[rooms["in_house"] == 1, ["exp_cancellations", "exp_cancellations_model1"]] = 0
 
     # 4) one row per night
     forecast = rooms.groupby("night")[["booked", "in_house", "actual_kept", "exp_cancellations",
-                                       "exp_cancellations_no_cap", "exp_cancellations_model1"]].sum()
+                                       "exp_cancellations_model1"]].sum()
     forecast = forecast.reset_index()
 
     # 5) the remaining columns
@@ -180,8 +178,8 @@ def night_forecast(hotel, today):
     forecast["usual_price"] = usual_price_standard_room(hotel, today, forecast["night"])
     forecast["value"] = forecast["rooms_still_to_sell"].clip(lower=0) * forecast["usual_price"]
 
-    forecast = forecast[["night", "days_ahead", "booked", "in_house", "exp_cancellations", "exp_cancellations_no_cap",
-                         "exp_cancellations_model1", "exp_occupied", "actual_kept", "rooms_still_to_sell", "usual_price", "value"]]
+    forecast = forecast[["night", "days_ahead", "booked", "in_house", "exp_cancellations", "exp_cancellations_model1",
+                         "exp_occupied", "actual_kept", "rooms_still_to_sell", "usual_price", "value"]]
     return forecast
 
 
@@ -203,11 +201,11 @@ def bookings_on_books(hotel, today):
                                                               "booking_date", "adr"]].copy()
     listing.index = listing["booking_id"]
 
-    # chance to cancel: Model 2 with the cap, as in night_forecast
+    # chance to cancel: Model 2, as in night_forecast
     X_new = X_all.loc[listing.index,].copy()
     X_new["days_until_arrival"] = (listing["arrival_date"] - today).dt.days
     X_new["days_survived"] = (today - listing["booking_date"]).dt.days
-    listing["chance"] = np.minimum(model2.predict_proba(X_new[model2_columns])[:,1], cap)
+    listing["chance"] = model2.predict_proba(X_new[model2_columns])[:,1]
 
     listing["revenue_at_risk"] = listing["chance"] * listing["adr"] * listing["nights"]
     listing["last_night"] = listing["arrival_date"] + pd.to_timedelta(listing["nights"] - 1, unit="D")
